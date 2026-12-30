@@ -100,8 +100,8 @@ input{font:700 18px/1.3 "Zen Kaku Gothic New",sans-serif;border:4px solid var(--
 <section class="ov" id="net" hidden>
   <div id="enter" style="display:grid;gap:12px">
     <h2>個室は1つだけ</h2>
-    <p>最初に着いた人だけが間に合う。ぶつかると、<strong>力（腹の余裕）が大きいほうが相手を吹っ飛ばす</strong>。横から体当たりすると力+15。</p>
-    <p>止まれば力は戻るが、抜かれる。名札が赤い相手は自分より強い。</p>
+    <p>最初に着いた人だけが間に合う。<strong>後ろから追突されたら、必ず吹っ飛ぶ</strong>。横からぶつかった時は、速いほうが勝つ。</p>
+    <p>止まれば腹は回復するが、後ろから来た人に飛ばされる。名札が赤い相手は、自分より速い。</p>
     <label>名前<input id="name" maxlength="8" autocomplete="off" placeholder="8文字まで"></label>
     <button id="make">部屋を作る</button>
     <div id="joinrow"><input id="code" maxlength="4" autocomplete="off" placeholder="部屋コード" aria-label="部屋コード"><button class="sub" id="join">入る</button></div>
@@ -396,7 +396,16 @@ function drawRunner(p,st,dt){
   p.g.position.x+=(1-run)*pain*pain*Math.sin(clock*48)*.035;
   if(p.mix){p.run.setEffectiveWeight(Math.min(1,run*1.3));p.mix.update(dt*(.5+run*1.5));pose(p,'hold',Math.max(0,1-run*1.6),clock,-1)}
   // 吹っ飛び：山なりに回りながら後ろへ
-  if(st.fly>0){const u=1-clamp(st.fly/1.3,0,1);p.g.position.y=Math.sin(u*Math.PI)*3.2;p.g.rotation.x=u*Math.PI*4;p.g.rotation.z=u*2.2*(1-u)}
+  // 自分の近くで飛ばされた相手は、斜め上の空へ約0.85秒かけて飛んでいく（見た目だけ。位置の計算は変えない）
+  p.g.scale.setScalar(1);
+  if(!(st.fly>0))st.sky=null;
+  else if(st.sky==null)st.sky=net&&st!==net.p[net.me]&&Math.abs(st.x-g.x)<25?{x:X,z:-(st.x-g.x)/K,d:Math.abs(X-camX)>.4?Math.sign(X-camX):Math.random()<.5?-1:1}:0;
+  if(st.sky){
+    const q=(1.3-st.fly)/.85,r=1-(1-q)**2,s0=st.sky;p.g.visible=q<1;
+    p.g.position.set(s0.x+(camX+s0.d*1.5-s0.x)*r,4.9*r,-g.x/K+Math.min(s0.z,-.8)-6*q*q);
+    p.g.rotation.set(q*Math.PI*5,0,-s0.d*q*2.4);p.g.scale.setScalar(clamp((1-q)/.2,.01,1));
+  }
+  else if(st.fly>0){const u=1-clamp(st.fly/1.3,0,1);p.g.position.y=Math.sin(u*Math.PI)*3.2;p.g.rotation.x=u*Math.PI*4;p.g.rotation.z=u*2.2*(1-u)}
   // 直後の無敵は点滅
   else if(st.safe>.35)p.g.visible=(clock*12|0)%2===0;
 }
@@ -459,17 +468,17 @@ function place(dt){
   cam.position.set(camX+Math.sin(an)*2.4+turn*.5+Math.sin(clock*41)*shake,(wide?3.1:4)*(1-turn)+1.5*turn+Math.sin(clock*53)*shake,z+Math.cos(an)*R);
   cam.lookAt(camX,(wide?1.3:1)*(1-turn)+(wide?.35:.1)*turn,z-7*(1-turn));
   sun.position.set(6,13,z+1);sun.target.position.set(0,0,z-9);
-  // 対戦の名札と力（赤=自分より強い）
+  // 対戦の名札（赤=自分より速い）
   document.querySelectorAll('#tags b').forEach((e,i)=>{
     const st=net&&net.p[i];if(!st||!runners[i].g){e.hidden=true;return}
-    eye.set(laneX(st.y),2.15+(st.fly>0?1.5:0),-st.x/K).project(cam);
-    const ok=eye.z<1&&Math.abs(eye.x)<1.05&&Math.abs(eye.y)<1.1;e.hidden=!ok;if(!ok)return;
-    const pw=power(st),me=i===net.me;e.className=me?'me':pw>power(net.p[net.me])?'str':'weak';
-    const t=(me?'あなた':room.runners[i])+' '+(st.down>0?'限界':pw);if(e.textContent!==t)e.textContent=t;
+    if(st.sky){const o=runners[i].g;eye.copy(o.position);eye.y+=1.6}else eye.set(laneX(st.y),2.15+(st.fly>0?1.5:0),-st.x/K);
+    eye.project(cam);
+    const ok=!(st.sky&&(!runners[i].g.visible||eye.y>.6))&&eye.z<1&&Math.abs(eye.x)<1.05&&Math.abs(eye.y)<1.1;e.hidden=!ok;if(!ok)return;
+    const me=i===net.me;e.className=me?'me':st.v>net.p[net.me].v+3?'str':'weak';
+    const t=(me?'あなた':room.runners[i])+(st.down>0?' 限界':'');if(e.textContent!==t)e.textContent=t;
     e.style.transform=`translate(${(eye.x+1)*innerWidth/2}px,${(1-eye.y)*innerHeight/2}px) translate(-50%,-100%)`;
   });
 }
-const power=s=>s.down>0?0:Math.max(0,Math.round(s.cap-s.belly));
 let ac=null;
 function sound(){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){ac=null}}
 function beep(f,d=.12,type='triangle',at=0){if(!ac)return;const t=ac.currentTime+at,o=ac.createOscillator(),q=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,t);q.gain.setValueAtTime(.14,t);q.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(q).connect(ac.destination);o.start(t);o.stop(t+d)}
@@ -478,7 +487,7 @@ let wasTalk=false,growl=0,feet=0;
 function hud(dt){
   $('dist').textContent='あと'+far(Math.max(0,GOAL-g.x));$('time').textContent=Math.max(0,g.t).toFixed(1);
   $('fill').style.transform=`scaleX(${clamp(g.belly/100,0,1)})`;$('lost').style.transform=`scaleX(${1-g.cap/100})`;const rel=g.belly/g.cap;$('bar').className=rel>=.7?'hot':'';
-  $('state').textContent=net?'力 '+power(net.p[net.me]):rel>.88?'もう無理':rel>=.7?'やばい':rel>.45?'きてる':'まだ平気';
+  $('state').textContent=rel>.88?'もう無理':rel>=.7?'やばい':rel>.45?'きてる':'まだ平気';
   document.body.classList.toggle('danger',rel>.85&&!g.over);
   const talk=g.taps>0&&!g.over;$('mash').hidden=!talk;
   if(talk)$('mashfill').style.transform=`scaleX(${1-g.taps/LV[g.lv].taps})`;
