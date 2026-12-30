@@ -62,6 +62,12 @@ input{font:700 18px/1.3 "Zen Kaku Gothic New",sans-serif;border:4px solid var(--
 .seats b{flex:none;width:18px;height:18px;border-radius:50%;border:3px solid var(--ink)}
 .seats span{margin-left:auto;font-size:14px}
 .warn{color:#a3180a;font-weight:900;min-height:1.5em}
+.lv{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.lv button{min-height:58px;padding:4px 2px;font-size:14px;background:#fff;color:var(--ink);border:3px solid var(--ink);border-radius:10px;white-space:nowrap}
+.lv button span{display:block;font-size:20px}
+.lv button.on{background:var(--ink);color:var(--sun)}
+.lv button:disabled{background:#fff;opacity:.45}.lv button.on:disabled{opacity:1;background:var(--ink)}
+.ov .lvn{margin:0;font-size:14px;text-align:center}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -79,7 +85,8 @@ input{font:700 18px/1.3 "Zen Kaku Gothic New",sans-serif;border:4px solid var(--
 <section class="ov" id="title">
   <h1>トイレまであと3km</h1>
   <p>押すと走る。押したまま左右にずらすとルートが変わる（パソコンは矢印キーとスペース）。</p>
-  <p>走るほど腹が限界に近づき、<strong>離して止まると回復</strong>する。赤いまま走ると、限界そのものが3倍の速さで縮む。近所の人にぶつかると会話が始まるので、<strong>連打</strong>で切り上げろ。<strong>空から影が来たら止まれ</strong>。走ってくる人は、よけても追ってくる。</p>
+  <p>走るほど腹が限界に近づき、<strong>離して止まると回復</strong>する。赤いまま走ると、限界が3倍の速さで縮む。人にぶつかると会話が始まるので、<strong>連打</strong>で切り上げろ。</p>
+  <div class="lv" id="lv" role="group" aria-label="難易度"></div><p class="lvn" id="lvn"></p>
   <button id="start">家を出る</button>
   <button class="sub" id="online" hidden>みんなで対戦（4人まで）</button>
 </section>
@@ -88,6 +95,7 @@ input{font:700 18px/1.3 "Zen Kaku Gothic New",sans-serif;border:4px solid var(--
   <p id="stat"></p>
   <button id="again">もう一回</button>
   <button class="sub" id="copy">結果をコピー</button>
+  <button class="sub" id="menu">難易度を変える</button>
 </section>
 <section class="ov" id="net" hidden>
   <div id="enter" style="display:grid;gap:12px">
@@ -103,6 +111,7 @@ input{font:700 18px/1.3 "Zen Kaku Gothic New",sans-serif;border:4px solid var(--
     <h2 id="rhead"></h2>
     <p id="rsub"></p>
     <ol class="seats" id="seats"></ol>
+    <div class="lv" id="rlv" role="group" aria-label="難易度"></div><p class="lvn" id="rlvn"></p>
     <button id="go">スタート</button>
     <button class="sub" id="invite">招待リンクをコピー</button>
     <button class="sub" id="leave">部屋を出る</button>
@@ -117,70 +126,79 @@ input{font:700 18px/1.3 "Zen Kaku Gothic New",sans-serif;border:4px solid var(--
 const $=i=>document.getElementById(i);
 const ONLINE=document.documentElement.dataset.online==='1';
 /* ===== ルール（1人用）。対戦は server.py が計算する。数字は両方そろえる ===== */
-const GOAL=3000,LIMIT=85,RUN=50,TAPS=9; // 止まらず走れば3000mを60秒
+const GOAL=3000,RUN=50; // 止まらず走れば3000mを60秒
+/* 難易度。near=直前に動く人が反応する距離(33で約0.5秒) gap=人の間隔 wear=腹の限界が縮む速さ taps=連打の回数 limit=1人用の制限時間
+   rush/home/run=走ってくる人の、向かってくる速さ・ルートを合わせる速さ・追う速さ(自分は50) ghost=透明な人の濃さ side=間に足す横ダッシュの割合 */
+const LV=[null,
+  {name:'まだ平気',near:48,gap:1.2,wear:.2,taps:7,limit:87,rush:14,home:.7,run:33,ghost:1.6,side:0,note:'はじめての人はここから'},
+  {name:'きてる',near:33,gap:1,wear:.35,taps:9,limit:85,rush:16,home:.9,run:35,ghost:1,side:0,note:'不意打ちは0.5秒でよけろ'},
+  {name:'やばい',near:33,gap:1,wear:.35,taps:9,limit:85,rush:19,home:1,run:37,ghost:.8,side:.6,note:'横からの猛ダッシュが4倍'},
+  {name:'もう無理',near:29,gap:.92,wear:.45,taps:10,limit:85,rush:22,home:1.1,run:40,ghost:.6,side:.65,note:'全部速い、全部多い'}];
+let lv=1;
 const K=2.5,LW=1.5; // 画面の1 = 2.5m、ルートの幅
 // 会話：0おばちゃん 1おじさん 2猫 3犬の飼い主
 const TALK=[['あら〜久しぶり！','お母さん元気？','ちょっと聞いてよ〜','背伸びた？'],['いい天気だねえ','どこ行くの？','若いっていいねえ','わしの若い頃はな…'],['にゃーん','シャーッ！','ゴロゴロ…','（じっと見ている）'],['うちの子かわいいでしょ？','なでていいよ！','ワンワン！','人見知りしないの〜']];
 const rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.random()*a.length|0],clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 /* 近所の人 f={x,a,b,ph,m,k,tr}  k:0おばちゃん 1おじさん 2猫
-   m:0立つ・往復 1歩いてくる 2直前で隣へ飛ぶ 3空から全ルートに降る(止まって待つ) 4マンホール 5透明 6犬の散歩(a=飼い主 b=犬)
+   m:0立つ・往復 1歩いてくる 2直前で隣へ飛ぶ 3空から今いるルートに急に降る 4マンホール 5透明 6犬の散歩(a=飼い主 b=犬)
      7横から猛ダッシュ(a=向き b=狙うルート) 8走って向かってきて、よけても追ってくる(cx,cy=今の場所 back=追跡中 end=あきらめた)
-   tr=動き出した時刻。誰かが NEAR[m] メートルまで近づくと動き出す。2と4は約0.5秒で反応しないとぶつかる距離 */
-const NEAR={1:230,2:33,3:55,4:33,6:230,7:42,8:150},FALL=[.8,1.9],ETA=.8,DASH=3.6;
+   tr=動き出した時刻。誰かが NEAR[m] メートルまで近づくと動き出す。2〜4は難易度の near */
+const NEAR={1:230,2:1,3:1,4:1,6:230,7:42,8:150},FALL=.3,ETA=.8,DASH=3.6;
 const wave=(f,t)=>{const T=f.m===5&&f.x>GOAL/2?2.6:5.2,p=(t+f.ph)%T/(T/2),u=p<1?p:2-p;return f.a+(f.b-f.a)*clamp((u-.25)/.5,0,1)};
 const laneAt=(f,t)=>{
   if(f.m===8)return f.cy??f.a;
-  if(f.m===7)return f.tr===null?-99:f.b+f.a*DASH*(t-f.tr-ETA);
+  if(f.m===3)return f.tr===null?f.a:f.b;
+  if(f.m===7)return f.stop!=null?f.stop:f.tr===null?-99:f.b+f.a*DASH*(t-f.tr-ETA);
   if(f.m===2)return f.tr===null?f.a:f.a+(f.b-f.a)*clamp((t-f.tr)/.16,0,1);
   return f.a===f.b||f.m===6?f.a:wave(f,t)};
 const xAt=(f,t)=>f.m===8?f.cx??f.x:(f.m===1||f.m===6)&&f.tr!==null?f.x-Math.min(45,(t-f.tr)*8):f.x;
-const solid=(f,t)=>f.m===3?f.tr!==null&&t-f.tr>FALL[0]&&t-f.tr<FALL[1]:f.m===4?f.tr!==null&&t-f.tr>.12:f.m===8?!f.end:true;
+const solid=(f,t)=>f.m===3?f.tr!==null&&t-f.tr>FALL:f.m===4?f.tr!==null&&t-f.tr>.12:f.m===8?!f.end:true;
 const hits=(f,x,y,t)=>Math.abs(xAt(f,t)-x)<4.5&&solid(f,t)&&(Math.abs(laneAt(f,t)-y)<.6||(f.m===6&&Math.abs(f.b-y)<.6));
 // 直前で飛ぶ人は、隣にいればそのルートへ飛んでくる。横ダッシュは今いるルートを狙う
-const wake=(F,x,t,ln)=>{for(const f of F)if(f.tr===null&&NEAR[f.m]&&f.x>x&&f.x-x<NEAR[f.m]){
-  f.tr=t;if(f.m===7||(f.m===2&&Math.abs(ln-f.a)===1))f.b=ln;if(f.m===8){f.cx=f.x;f.cy=f.a}}};
+const wake=(F,x,t,ln,P)=>{for(const f of F)if(f.tr===null&&NEAR[f.m]&&f.x>x&&f.x-x<(f.m>1&&f.m<5?P.near:NEAR[f.m])){
+  f.tr=t;if(f.m===7||f.m===3||(f.m===2&&Math.abs(ln-f.a)===1))f.b=ln;if(f.m===8){f.cx=f.x;f.cy=f.a}}};
 // 向かってくる人：遠いうちはルートを合わせてくる。すれ違ったら振り返って追ってくる
-function chase(f,o,dt){
+function chase(f,o,dt,P){
   if(f.m!==8||f.cx==null||f.end)return;
   const go=(v,w)=>{f.cx+=v*dt;f.cy+=clamp(o.y-f.cy,-w*dt,w*dt)};
-  if(f.back==null){go(-28,f.cx-o.x>28?1.5:0);if(f.cx<o.x-6)f.back=0}
-  else{f.back+=dt;if(f.back>.4)go(53,1.2);if(f.back>4||o.taps>0||o.fly>0)f.end=true}
+  if(f.back==null){go(-P.rush,f.cx-o.x>28?P.home:0);if(f.cx<o.x-6)f.back=0}
+  else{f.back+=dt;if(f.back>.4)go(P.run,P.home*.8);if(f.back>3||o.taps>0||o.fly>0)f.end=true}
 }
-function makeFolk(){
-  const F=[];let x=250,deck=[],n=0,wait=0;
+// 進むほど強いのが増える
+const DECK=(l,x)=>l===1?(x<1000?[0,1,0,6,2,3]:x<2000?[0,1,2,3,4,5,6,7]:[1,2,3,4,5,6,7,8]):l===2?(x<700?[0,1,2,3,4,6,7]:x<1700?[1,2,3,4,5,6,7,8,2,4]:[2,3,4,5,7,8,2,4,5,7]):l===3?(x<700?[0,1,2,3,4,6]:x<1700?[1,2,3,4,5,6,8,2,4]:[2,3,4,5,8,2,4,5]):[2,3,4,5,8,6,2,3,4];
+function makeFolk(l){
+  const F=[],P=LV[l];let x=250,deck=[],n=0;
   const add=(x,a,b,m,k)=>F.push({x,a,b,ph:rnd(0,5.2),m,k:k??n++%2,tr:null});
   while(x<GOAL-70){
-    // 進むほど強いのが増える
-    if(!deck.length)deck=(x<700?[0,1,2,3,4,6,7]:x<1700?[1,2,3,4,5,6,7,8,2,4]:[2,3,4,5,7,8,2,4,5,7]).sort(()=>Math.random()-.5);
-    let m=x<300?0:deck.pop();if(m===3&&wait>0)m=2; // 追われている間は「止まれ」を出さない
-    wait--;
-    const l=[0,1,2].sort(()=>Math.random()-.5),cat=Math.random()<.4?2:undefined;
+    if(!deck.length)deck=DECK(l,x).sort(()=>Math.random()-.5);
+    const m=x<300?0:deck.pop(),q=[0,1,2].sort(()=>Math.random()-.5),cat=Math.random()<.4?2:undefined;
     if(m===2){const e=pick([0,2]),[a,b]=Math.random()<.5?[1,e]:[e,1];add(x,a,b,2,cat);if(Math.random()<.4)add(x+4,2-e,2-e,0)}
-    else if(m===3)for(const q of l)add(x,q,q,3,q===l[0]?2:undefined);
     else if(m===7)add(x,pick([-1,1]),1,7,cat);
-    else if(m===8){add(x,l[0],l[0],8,cat);wait=2}
+    else if(m===8)add(x,q[0],q[0],8,cat);
     else if(m===6){const e=pick([0,2]);Math.random()<.5?add(x,1,e,6):add(x,e,1,6)}
     else if(m===5||(m===0&&Math.random()<.5))add(x,1,pick([0,2]),m,cat);
-    else{add(x,l[0],l[0],m,cat);if(Math.random()<.6)add(x+rnd(-5,5),l[1],l[1],pick([0,m]))}
-    x+=rnd(125,160)-x/GOAL*45+(m===8?25:0);
+    else{add(x,q[0],q[0],m,cat);if(Math.random()<.6)add(x+rnd(-5,5),q[1],q[1],m===3?0:pick([0,m]))}
+    const d=(rnd(125,160)-x/GOAL*45)*P.gap+(m===8?25:0);
+    if(Math.random()<P.side&&x+d<GOAL-60)add(x+d*.55,pick([-1,1]),1,7,Math.random()<.4?2:undefined);
+    x+=d;
   }
   return F;
 }
 const talkOf=f=>TALK[f.m===6?3:f.k];
 // 腹の限界(cap)は走るほど縮む。限界の7割以上で走ると3倍の速さで縮む。もう戻らない
-const WEAR=.35,CAPMIN=40,wear=(o,dt)=>{o.cap=Math.max(CAPMIN,o.cap-WEAR*(o.belly>=o.cap*.7?3:1)*dt)};
-const newGame=()=>({x:0,v:0,ln:1,y:1,belly:20,cap:100,t:LIMIT,clock:0,taps:0,over:null,caught:0,talk:'',folk:makeFolk(),met:new Set(),with:-1});
+const CAPMIN=40,wear=(o,dt,w)=>{o.cap=Math.max(CAPMIN,o.cap-w*(o.belly>=o.cap*.7?3:1)*dt)};
+const newGame=(l=lv)=>({lv:l,x:0,v:0,ln:1,y:1,belly:20,cap:100,t:LV[l].limit,clock:0,taps:0,over:null,caught:0,talk:'',folk:makeFolk(l),met:new Set(),with:-1});
 function step(g,dt,hold){
   if(g.over){g.ln=g.y;return} // 終わったら傾きを戻す
   g.t-=dt;g.clock+=dt;g.y+=clamp(g.ln-g.y,-8*dt,8*dt);
-  for(const f of g.folk)chase(f,g,dt);
+  const P=LV[g.lv];for(const f of g.folk)chase(f,g,dt,P);
   if(g.taps>0){g.v=0;g.belly+=3*dt}
   else{
     g.v+=((hold?RUN:0)-g.v)*Math.min(1,dt*(hold?5:10));
-    if(hold)wear(g,dt);g.belly=Math.max(0,g.belly+(hold?7.5:-26)*dt);g.x+=g.v*dt;
-    wake(g.folk,g.x,g.clock,g.ln);
+    if(hold)wear(g,dt,P.wear);g.belly=Math.max(0,g.belly+(hold?7.5:-26)*dt);g.x+=g.v*dt;
+    wake(g.folk,g.x,g.clock,g.ln,P);
     const i=g.folk.findIndex((f,i)=>!g.met.has(i)&&hits(f,g.x,g.y,g.clock));
-    if(i>=0){g.met.add(i);g.with=i;g.taps=TAPS;g.v=0;g.caught++;g.talk=pick(talkOf(g.folk[i]))}
+    if(i>=0){g.met.add(i);g.with=i;g.taps=P.taps;g.v=0;g.caught++;const f=g.folk[i];if(f.m===7)f.stop=laneAt(f,g.clock);if(f.m===8)f.end=true;g.talk=pick(talkOf(g.folk[i]))}
   }
   if(g.x>=GOAL){g.x=GOAL;g.over='win'}
   else if(g.belly>=g.cap){g.belly=g.cap;g.over='belly'}
@@ -385,23 +403,23 @@ function drawRunner(p,st,dt){
 const slot=new Map(),landed=new Set();
 let quake=0;
 function drawFolk(dt){
-  const near=[],t=g.clock;g.folk.forEach((f,i)=>{const d=xAt(f,t)-g.x,age=f.tr===null?-1:t-f.tr;if(d>-28&&d<240&&!(f.m===3&&(age<0||age>2.5))&&!(f.m===7&&Math.abs(laneAt(f,t)-(lanes()-1)/2)>6))near.push(i)});
+  const near=[],t=g.clock;g.folk.forEach((f,i)=>{const d=xAt(f,t)-g.x,age=f.tr===null?-1:t-f.tr;if(d>-28&&d<240&&!(f.m===3&&age<0)&&!(f.m===7&&Math.abs(laneAt(f,t)-(lanes()-1)/2)>6))near.push(i)});
   for(const i of[...slot.keys()])if(!near.includes(i)){hide(slot.get(i));slot.delete(i)}
   for(const i of near)if(!slot.has(i)){const f=g.folk[i],used=new Set(slot.values()),p=(f.k===2?cats:folk.filter((_,k)=>k%2===f.k)).find(p=>!used.has(p));if(p){hide(p);slot.set(i,p);p.g.rotation.set(0,Math.PI,0);p.g.scale.setScalar(1);if(p.pet)p.g.rotation.y=0}}
   for(const [i,p] of slot){
     const f=g.folk[i],l=laneAt(f,t),mv=f.a===f.b||f.m===6?0:laneAt(f,t+.05)-l,talking=g.taps>0&&g.with===i,done=g.met.has(i)&&!talking;
-    const rush=(f.m===7||(f.m===8&&f.tr!==null&&!f.end))&&!talking&&!done,walk=rush||((f.m===1||f.m===6)&&f.tr!==null&&t-f.tr<5.6),age=f.tr===null?-1:t-f.tr,face=(p.pet?0:Math.PI)+(f.m===8&&f.back!=null&&!talking?Math.PI:0);
+    const rush=((f.m===7&&f.stop==null)||(f.m===8&&f.tr!==null&&!f.end))&&!talking&&!done,walk=rush||((f.m===1||f.m===6)&&f.tr!==null&&t-f.tr<5.6),age=f.tr===null?-1:t-f.tr,face=(p.pet?0:Math.PI)+(f.m===8&&f.back!=null&&!talking?Math.PI:0);
     const X=laneX(l)+(done?.5*(l>=(lanes()-1)/2?1:-1):0),Z=-xAt(f,t)/K-(talking?.75:0);
     p.g.rotation.y+=(face+(talking||f.m===8?0:f.m===7?f.a*1.45:mv?Math.sign(mv)*1.1:0)-p.g.rotation.y)*Math.min(1,dt*14);
     let y=talking?Math.abs(Math.sin(clock*9))*.06:mv||walk?Math.abs(Math.sin(clock*11))*.09:0,sq=1;
-    ghost(p,f.m===5&&!talking);if(p.ghosted){const h=f.x/GOAL,o=.12-.08*h+(.17-.09*h)*Math.max(0,Math.sin(clock*2.6+i))**3;for(const m of p.gms)m.opacity=o}
+    ghost(p,f.m===5&&!talking);if(p.ghosted){const h=f.x/GOAL,o=LV[g.lv].ghost*(.12-.08*h+(.17-.09*h)*Math.max(0,Math.sin(clock*2.6+i))**3);for(const m of p.gms)m.opacity=o}
     p.g.visible=true;p.g.rotation.z=walk?Math.sin(clock*(rush?22:11))*.07:0;
     if(f.m===2&&age>=0&&age<.22)y=Math.sin(age/.22*Math.PI)*.9;
     if(f.m===3){ // 影が先に落ちてきて、本人があとから降る
-      const u=clamp(age/.8,0,1);p.g.visible=age>=0;y=(1-u*u)*16;p.shade.visible=age>=0&&age<1.1;p.shade.position.set(X,.03,Z);p.shade.scale.setScalar(.3+u*.9);
-      if(age>FALL[1])y=((age-FALL[1])/.6)**2*16; // また空へ帰る
-      if(age>.8&&age<1.1)sq=.55+(age-.8)*1.5;
-      if(age>.8&&!landed.has(i)){landed.add(i);if(age<1.2){quake=1;beep(75,.25,'sawtooth')}}
+      const u=clamp(age/FALL,0,1);p.g.visible=age>=0;y=(1-u*u)*14;p.shade.visible=age>=0&&age<FALL+.3;
+      if(!landed.has('w'+i)){landed.add('w'+i);if(age<.3){beep(1500,.12);beep(1000,.16,'triangle',.08)}}p.shade.position.set(X,.03,Z);p.shade.scale.setScalar(.3+u*.9);
+      if(age>FALL&&age<FALL+.3)sq=.55+(age-FALL)*1.5;
+      if(age>FALL&&!landed.has(i)){landed.add(i);if(age<FALL+.4){quake=1;beep(75,.25,'sawtooth')}}
     }
     if(f.m===4){ // ふたが飛んで、中から出てくる
       const u=clamp(age/.22,0,1);p.g.visible=age>=0;y=age<0?-2.4:-2.4*(1-u)+Math.sin(u*Math.PI)*.8;
@@ -419,7 +437,7 @@ function drawFolk(dt){
     // 正面から顔を見せる時、カメラとの間に立つ人は消す
     if(turn>.3&&!net&&f.x>g.x-3&&xAt(f,t)-g.x<16)hide(p);
     if(p.tail)p.tail.rotation.z=Math.sin(clock*5+i)*.5;
-    if(p.mix){p.run.setEffectiveWeight(rush?1:0);p.mix.update(rush?dt*2:0);if(!rush)pose(p,talking||(f.m===3&&(age<.8||age>FALL[1]))?'wave':'rest',1,clock,1)}
+    if(p.mix){p.run.setEffectiveWeight(rush?1:0);p.mix.update(rush?dt*2:0);if(!rush)pose(p,talking||(f.m===3&&age<FALL)?'wave':'rest',1,clock,1)}
     else if(!p.pet){const w=rush?Math.sin(clock*22)*1.1:0;p.L.rotation.x=w;p.R.rotation.x=-w}
     if(!p.pet)p.B.rotation.x=talking?2.6+Math.sin(clock*14)*.3:0;
   }
@@ -463,13 +481,13 @@ function hud(dt){
   $('state').textContent=net?'力 '+power(net.p[net.me]):rel>.88?'もう無理':rel>=.7?'やばい':rel>.45?'きてる':'まだ平気';
   document.body.classList.toggle('danger',rel>.85&&!g.over);
   const talk=g.taps>0&&!g.over;$('mash').hidden=!talk;
-  if(talk)$('mashfill').style.transform=`scaleX(${1-g.taps/TAPS})`;
+  if(talk)$('mashfill').style.transform=`scaleX(${1-g.taps/LV[g.lv].taps})`;
   if(!g.over)$('msg').textContent=talk?`「${g.talk}」`:'';
   if(talk&&!wasTalk){beep(520,.1);beep(700,.16,'triangle',.1)}wasTalk=talk;
   growl-=dt;if(rel>=.7&&growl<0){beep(70,.3,'sawtooth');growl=.9-(rel-.7)*1.7}
   feet-=dt;if(g.v>25&&feet<0){beep(150,.04);feet=.16}
 }
-const store={get(){try{return +localStorage.getItem('toilet3km.best')||0}catch(e){return 0}},set(v){try{localStorage.setItem('toilet3km.best',v)}catch(e){}}};
+const store={get(){try{return +localStorage.getItem('toilet3km.best.'+lv)||0}catch(e){return 0}},set(v){try{localStorage.setItem('toilet3km.best.'+lv,v)}catch(e){}}};
 const HOME='https://game-creates.github.io/toilet3km/';
 let share='';
 const clean=()=>{$('hold').hidden=$('mash').hidden=true;$('msg').textContent='';document.body.classList.remove('danger')};
@@ -478,8 +496,8 @@ function finish(){
   const left=far(GOAL-g.x),win=g.over==='win',best=store.get(),nw=win&&g.t>best;if(nw)store.set(g.t);
   const rank=win?(g.t>16?'余裕の生還':g.t>6?'生還':'奇跡の生還'):g.over==='belly'?`トイレまであと${left}だった`:'トイレが閉まった';
   $('rank').textContent=rank;
-  $('stat').textContent=(win?`残り${g.t.toFixed(1)}秒、腹${Math.round(g.belly)}%で到着。`:g.over==='belly'?`走りすぎて、腹が限界を超えた（限界は${Math.round(g.cap)}%まで縮んでいた）。`:`残り${left}。止まりすぎた。`)+(g.caught?`捕まった回数 ${g.caught}回。`:'誰にも捕まらなかった。')+(nw?'自己ベスト更新！':best?`自己ベストは残り${best.toFixed(1)}秒。`:'');
-  share=`トイレまであと3km｜${rank}\n`+(win?`残り${g.t.toFixed(1)}秒・腹${Math.round(g.belly)}%`:`残り${left}・腹${Math.round(g.belly)}%`)+'\n'+HOME;
+  $('stat').textContent=`難易度「${LV[g.lv].name}」。`+(win?`残り${g.t.toFixed(1)}秒、腹${Math.round(g.belly)}%で到着。`:g.over==='belly'?`走りすぎて、腹が限界を超えた（限界は${Math.round(g.cap)}%まで縮んでいた）。`:`残り${left}。止まりすぎた。`)+(g.caught?`捕まった回数 ${g.caught}回。`:'誰にも捕まらなかった。')+(nw?'自己ベスト更新！':best?`自己ベストは残り${best.toFixed(1)}秒。`:'');
+  share=`トイレまであと3km【${LV[g.lv].name}】${rank}\n`+(win?`残り${g.t.toFixed(1)}秒・腹${Math.round(g.belly)}%`:`残り${left}・腹${Math.round(g.belly)}%`)+'\n'+HOME;
   $('copy').textContent='結果をコピー';$('end').hidden=false;
 }
 const clearFolk=()=>{slot.forEach(hide);slot.clear();landed.clear()};
@@ -502,7 +520,7 @@ function frame(t){
 let px=null;
 function press(){
   if(!playing)return;hold=true;
-  if(g.taps>0&&!g.over){beep(300+(TAPS-g.taps)*50,.05);if(net){say({t:'tap'})}else g.taps--}
+  if(g.taps>0&&!g.over){beep(300+(LV[g.lv].taps-g.taps)*50,.05);if(net){say({t:'tap'})}else g.taps--}
   tellHold();
 }
 const release=()=>{px=null;hold=false;tellHold()};
@@ -524,6 +542,14 @@ addEventListener('keydown',e=>{
 });
 addEventListener('keyup',e=>{if(['Space','ArrowUp','KeyW'].includes(e.code))release()});
 $('start').onclick=$('again').onclick=begin;
+$('menu').onclick=()=>{$('end').hidden=true;$('hud').hidden=true;$('title').hidden=false;clearFolk();g=newGame()};
+// 難易度のボタン。タイトルと対戦の部屋で同じ物を使う
+function lvUI(box,cur,can,on){
+  $(box).replaceChildren(...LV.slice(1).map((L,i)=>{const b=document.createElement('button'),n=document.createElement('span');n.textContent=i+1;b.append(n,L.name);b.className=cur===i+1?'on':'';b.setAttribute('aria-pressed',cur===i+1);b.disabled=!can&&cur!==i+1;b.onclick=()=>can&&on(i+1);return b}));
+  $(box+'n').textContent=LV[cur].note;
+}
+function setLv(v){lv=LV[v]?v:1;try{localStorage.setItem('toilet3km.lv',lv)}catch(e){}lvUI('lv',lv,true,setLv)}
+{let v=1;try{v=+localStorage.getItem('toilet3km.lv')||1}catch(e){}setLv(v)}
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(share);$('copy').textContent='コピーした'}catch(e){$('copy').textContent='コピーできなかった'}};
 /* ===== 対戦（server.py とつなぐ） ===== */
 let ws=null,room=null,sent=false,tries=0;
@@ -550,7 +576,7 @@ function snap(m){
   if(!net){
     net={me:room.seat,p:m.p.map(a=>({x:0,tx:0,v:0,belly:20,tb:20,cap:100,y:a[4],ty:a[4],ln:a[5]})),win:-1,over:false,beeped:4,ev:0,sentLn:-9};
     const me=net.p[net.me];
-    g={x:0,v:0,ln:me.ln,y:me.y,belly:20,cap:100,t:m.left,clock:0,taps:0,with:-1,over:null,caught:0,talk:'',met:new Set(),folk:room.folk.map(([x,a,b,ph,m,k,tr])=>({x,a,b,ph,m,k,tr}))};
+    g={lv:room.lv||2,x:0,v:0,ln:me.ln,y:me.y,belly:20,cap:100,t:m.left,clock:0,taps:0,with:-1,over:null,caught:0,talk:'',met:new Set(),folk:room.folk.map(([x,a,b,ph,m,k,tr])=>({x,a,b,ph,m,k,tr}))};
     playing=true;hold=false;sent=false;camX=laneX(g.y);clearFolk();
     for(const i of['title','end','net'])$(i).hidden=true;
     $('hud').hidden=$('hold').hidden=$('track').hidden=false;
@@ -561,7 +587,7 @@ function snap(m){
   m.p.forEach(([x,v,b,taps,y,ln,fly,down,safe,wi,talk,cap],i)=>{const s=net.p[i];if(fly>0&&!(s.fly>0))s.x=Math.max(s.x,x);Object.assign(s,{tx:x,v,tb:b,taps,ty:y,fly,down,safe,with:wi,talk,cap:cap??100});if(i!==net.me)s.ln=ln});
   const me=net.p[net.me];g.t=m.left;g.clock=m.clk;
   if(me.taps>0&&!(g.taps>0))g.met.add(me.with);
-  g.taps=me.taps;g.with=me.with;g.talk=me.with>=0?talkOf(g.folk[me.with])[me.talk]:'';for(const [i,tr,b] of m.tr)Object.assign(g.folk[i],{tr,b});
+  g.taps=me.taps;g.with=me.with;g.talk=me.with>=0?talkOf(g.folk[me.with])[me.talk]:'';for(const [i,tr,b,stop] of m.tr)Object.assign(g.folk[i],{tr,b,stop});
   const on=new Set();for(const [i,x,y,back] of m.mv){const f=g.folk[i];on.add(i);if(f.cx==null){f.cx=x;f.cy=y}f.tx=x;f.ty=y;if(back)f.back=1;if(f.tr===null)f.tr=m.clk}
   g.folk.forEach((f,i)=>{if(f.m===8&&f.cx!=null&&!on.has(i))f.end=true});
   // 自分のルートは手元を先に動かし、食い違いが続いたらサーバーに合わせる
@@ -582,7 +608,7 @@ function netFrame(dt){
     if(s.fly>0)s.fly=Math.max(.01,s.fly-dt);
     if(i===net.me){s.ln=g.ln;s.y+=clamp(g.ln-s.y,-8*dt,8*dt)}else s.y+=(s.ty-s.y)*Math.min(1,dt*16);
   });
-  for(const f of g.folk)if(f.tx!=null&&!f.end){if(go)f.tx+=(f.back?53:-28)*dt;f.cx+=(f.tx-f.cx)*Math.min(1,dt*14);f.cy+=(f.ty-f.cy)*Math.min(1,dt*14)}
+  for(const f of g.folk)if(f.tx!=null&&!f.end){if(go)f.tx+=(f.back?LV[g.lv].run:-LV[g.lv].rush)*dt;f.cx+=(f.tx-f.cx)*Math.min(1,dt*14);f.cy+=(f.ty-f.cy)*Math.min(1,dt*14)}
   const me=net.p[net.me];g.x=me.x;g.v=me.v;g.belly=me.belly;g.cap=me.cap;g.y=me.y;
   g.over=net.over?(net.win===net.me?'win':net.win>=0?'late':'time'):null;
   hud(dt);
@@ -619,6 +645,7 @@ function netUI(){
   }
   $('go').hidden=room.racing;$('go').disabled=!room.host||!ready;
   $('go').textContent=!ready?'読み込み中':!room.host?'部屋主を待っている':R?'もう一回':'スタート';
+  lvUI('rlv',room.lv||2,room.host&&!room.racing,v=>say({t:'lv',v}));
   $('invite').textContent='招待リンクをコピー';
 }
 if(ONLINE){
@@ -628,7 +655,7 @@ if(ONLINE){
   const enter=o=>{sound();oops('');keep.set('name',$('name').value.trim());keep.set('token','');connect({...o,name:$('name').value})};
   $('online').onclick=open;
   $('solo').onclick=()=>{$('net').hidden=true;$('title').hidden=false};
-  $('make').onclick=()=>enter({t:'create'});
+  $('make').onclick=()=>enter({t:'create',lv});
   $('join').onclick=()=>$('code').value.trim().length===4?enter({t:'join',code:$('code').value}):oops('4文字の部屋コードを入れる');
   $('go').onclick=()=>{sound();say({t:'start'})};
   $('leave').onclick=()=>say({t:'leave'});
