@@ -100,8 +100,8 @@ input{font:700 18px/1.3 "Zen Kaku Gothic New",sans-serif;border:4px solid var(--
 <section class="ov" id="net" hidden>
   <div id="enter" style="display:grid;gap:12px">
     <h2>個室は1つだけ</h2>
-    <p>最初に着いた人だけが間に合う。<strong>後ろから追突されたら、必ず吹っ飛ぶ</strong>。横からぶつかった時は、速いほうが勝つ。</p>
-    <p>止まれば腹は回復するが、後ろから来た人に飛ばされる。名札が赤い相手は、自分より速い。</p>
+    <p>最初に着いた人だけが間に合う。<strong>後ろから追突されたら、必ず吹っ飛ぶ</strong>。横からなら、<strong>先に走り出したほう</strong>が勝つ。</p>
+    <p>止まれば腹は回復するが、走り出しは数え直し。名札が赤い相手は、自分より先に走り出している。</p>
     <label>名前<input id="name" maxlength="8" autocomplete="off" placeholder="8文字まで"></label>
     <button id="make">部屋を作る</button>
     <div id="joinrow"><input id="code" maxlength="4" autocomplete="off" placeholder="部屋コード" aria-label="部屋コード"><button class="sub" id="join">入る</button></div>
@@ -468,13 +468,13 @@ function place(dt){
   cam.position.set(camX+Math.sin(an)*2.4+turn*.5+Math.sin(clock*41)*shake,(wide?3.1:4)*(1-turn)+1.5*turn+Math.sin(clock*53)*shake,z+Math.cos(an)*R);
   cam.lookAt(camX,(wide?1.3:1)*(1-turn)+(wide?.35:.1)*turn,z-7*(1-turn));
   sun.position.set(6,13,z+1);sun.target.position.set(0,0,z-9);
-  // 対戦の名札（赤=自分より速い）
+  // 対戦の名札（赤=自分より先に走り出している）
   document.querySelectorAll('#tags b').forEach((e,i)=>{
     const st=net&&net.p[i];if(!st||!runners[i].g){e.hidden=true;return}
     if(st.sky){const o=runners[i].g;eye.copy(o.position);eye.y+=1.6}else eye.set(laneX(st.y),2.15+(st.fly>0?1.5:0),-st.x/K);
     eye.project(cam);
     const ok=!(st.sky&&(!runners[i].g.visible||eye.y>.6))&&eye.z<1&&Math.abs(eye.x)<1.05&&Math.abs(eye.y)<1.1;e.hidden=!ok;if(!ok)return;
-    const me=i===net.me;e.className=me?'me':st.v>net.p[net.me].v+3?'str':'weak';
+    const me=i===net.me;e.className=me?'me':(st.since??1e9)<(net.p[net.me].since??1e9)-.1?'str':'weak';
     const t=(me?'あなた':room.runners[i])+(st.down>0?' 限界':'');if(e.textContent!==t)e.textContent=t;
     e.style.transform=`translate(${(eye.x+1)*innerWidth/2}px,${(1-eye.y)*innerHeight/2}px) translate(-50%,-100%)`;
   });
@@ -593,7 +593,7 @@ function snap(m){
     $('tags').innerHTML=m.p.map(()=>'<b hidden></b>').join('');
   }
   net.count=m.c;net.win=m.win;net.over=m.over;
-  m.p.forEach(([x,v,b,taps,y,ln,fly,down,safe,wi,talk,cap],i)=>{const s=net.p[i];if(fly>0&&!(s.fly>0))s.x=Math.max(s.x,x);Object.assign(s,{tx:x,v,tb:b,taps,ty:y,fly,down,safe,with:wi,talk,cap:cap??100});if(i!==net.me)s.ln=ln});
+  m.p.forEach(([x,v,b,taps,y,ln,fly,down,safe,wi,talk,cap,since],i)=>{const s=net.p[i];if(fly>0&&!(s.fly>0))s.x=Math.max(s.x,x);Object.assign(s,{tx:x,v,tb:b,taps,ty:y,fly,down,safe,with:wi,talk,cap:cap??100,since});if(i!==net.me)s.ln=ln});
   const me=net.p[net.me];g.t=m.left;g.clock=m.clk;
   if(me.taps>0&&!(g.taps>0))g.met.add(me.with);
   g.taps=me.taps;g.with=me.with;g.talk=me.with>=0?talkOf(g.folk[me.with])[me.talk]:'';for(const [i,tr,b,stop] of m.tr)Object.assign(g.folk[i],{tr,b,stop});
